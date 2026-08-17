@@ -27,6 +27,16 @@ else()
   message(">> ICU not found!")
 endif()
 
+if(PKG_CONFIG_FOUND)
+  pkg_check_modules(
+    PANGO
+    IMPORTED_TARGET
+    pango>=1.38.0
+    cairo
+    pangoft2
+    pangocairo
+    fontconfig)
+endif()
 
 # ##############################################################################
 # LIBRARY common_training
@@ -361,23 +371,11 @@ if(ICU_FOUND)
     endif()
   endif()
 
-  # ############################################################################
 
-  if(BUILD_TRAINING_TOOLS AND PKG_CONFIG_FOUND)
-    pkg_check_modules(
-      PANGO
-      REQUIRED
-      IMPORTED_TARGET
-      pango>=1.38.0
-      cairo
-      pangoft2
-      pangocairo
-      fontconfig)
-
-    # ##########################################################################
-    # LIBRARY pango_training
-    # ##########################################################################
-
+  # ##########################################################################
+  # LIBRARY pango_training
+  # ##########################################################################
+  if(PANGO_FOUND)
     file(GLOB pango_training_src pango/*)
 
     add_library(pango_training ${pango_training_src})
@@ -409,7 +407,9 @@ if(ICU_FOUND)
     if (MSVC)
       install(FILES $<TARGET_PDB_FILE:text2image> DESTINATION bin OPTIONAL)
     endif()
-  endif()
+  else(PANGO_FOUND)
+    message(STATUS "text2image will not be build due to missing pango library")
+  endif(PANGO_FOUND)
 endif(ICU_FOUND)
 
 # ##############################################################################
