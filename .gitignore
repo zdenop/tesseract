@@ -119,3 +119,7 @@ times.txt
 # CodeQL and build artifacts
 _codeql_detected_source_root
 install-sh
+
+# unittest help directories
+fonts
+langdata_lstm
