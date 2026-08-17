@@ -9,53 +9,6 @@ endif()
 include(BuildOptimizations)
 
 find_package(PkgConfig)
-
-# experimental
-# If PkgConfig is not present training tools will not be build,
-# so it does not make sense to set ICU.
-if(MSVC
-   AND PKG_CONFIG_FOUND
-   AND NOT USE_SYSTEM_ICU)
-  include(CheckTypeSize)
-  check_type_size("void *" SIZEOF_VOID_P)
-
-  if(SIZEOF_VOID_P EQUAL 8)
-    set(X64 1)
-    set(ARCH_NAME 64)
-  elseif(SIZEOF_VOID_P EQUAL 4)
-    set(X86 1)
-    set(ARCH_NAME 32)
-  else()
-    message(FATAL_ERROR "Cannot determine target architecture")
-  endif()
-
-  set(ICU_DIR "${CMAKE_CURRENT_BINARY_DIR}/icu")
-  set(ICU_ARCHIVE "${ICU_DIR}/icu${ARCH_NAME}.zip")
-
-  if(X86)
-    set(ICU_HASH 45167a240b60e36b59a87eda23490ce4)
-  else()
-    set(ICU_HASH 480c72491576c048de1218c3c5519399)
-  endif()
-
-  message(STATUS "Downloading latest ICU binaries")
-  set(COMPILER "msvc10")
-  set(ICU_URL "https://github.com/unicode-org/icu/releases/download")
-  set(ICU_R "56-1")
-  set(ICU_V "56_1")
-  file(
-    DOWNLOAD
-    "${ICU_URL}/release-${ICU_R}/icu4c-${ICU_V}-Win${ARCH_NAME}-${COMPILER}.zip"
-    "${ICU_ARCHIVE}"
-    SHOW_PROGRESS
-    INACTIVITY_TIMEOUT 300 # seconds
-    EXPECTED_HASH MD5=${ICU_HASH})
-  execute_process(
-    COMMAND ${CMAKE_COMMAND} -E tar xz "${ICU_ARCHIVE}"
-    WORKING_DIRECTORY "${ICU_DIR}"
-    RESULT_VARIABLE __result)
-  if(NOT __result EQUAL 0)
-    message(FATAL_ERROR "error ${__result}")
   endif()
 
   set(ICU_ROOT ${ICU_DIR}/icu)
