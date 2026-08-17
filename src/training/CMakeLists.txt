@@ -10,9 +10,12 @@ include(BuildOptimizations)
 
 find_package(PkgConfig)
 if(USE_SYSTEM_ICU)
+  # Prefer CMake's find_package; fall back to pkg-config if that fails.
+  set(ICU_USE_PKGCONFIG OFF)
   find_package(ICU 52.1 COMPONENTS uc i18n)
   if(NOT ICU_FOUND AND PKG_CONFIG_FOUND)
 	pkg_check_modules(ICU REQUIRED IMPORTED_TARGET icu-uc icu-i18n)
+	set(ICU_USE_PKGCONFIG ON)
   endif()
 else(USE_SYSTEM_ICU)
   # TODO: implement download custom version
@@ -241,7 +244,7 @@ if(ICU_FOUND)
   file(GLOB unicharset_training_src unicharset/*)
 
   add_library(unicharset_training ${unicharset_training_src})
-  if(PKG_CONFIG_FOUND)
+  if(ICU_USE_PKGCONFIG)
     target_link_libraries(unicharset_training PUBLIC common_training PkgConfig::ICU)
   else()
     target_link_libraries(unicharset_training PUBLIC common_training ${ICU_LIBRARIES})
