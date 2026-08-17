@@ -9,17 +9,15 @@ endif()
 include(BuildOptimizations)
 
 find_package(PkgConfig)
-  endif()
-
-  set(ICU_ROOT ${ICU_DIR}/icu)
-endif()
-# experimental
-
-if(PKG_CONFIG_FOUND)
-  pkg_check_modules(ICU REQUIRED IMPORTED_TARGET icu-uc icu-i18n)
-else()
+if(USE_SYSTEM_ICU)
   find_package(ICU 52.1 COMPONENTS uc i18n)
-endif()
+  if(NOT ICU_FOUND AND PKG_CONFIG_FOUND)
+	pkg_check_modules(ICU REQUIRED IMPORTED_TARGET icu-uc icu-i18n)
+  endif()
+else(USE_SYSTEM_ICU)
+  # TODO: implement download custom version
+endif(USE_SYSTEM_ICU)
+
 if(ICU_FOUND)
   message(">> ICU_FOUND ${ICU_FOUND} ${ICU_VERSION} ${ICU_LIBRARIES} ${ICU_INCLUDE_DIRS}")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${ICU_CXX_FLAGS}")
