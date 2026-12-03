@@ -181,7 +181,7 @@ jobs:
 
       - name: Run IntSimdMatrix tests under QEMU
         run: |
-          BIN=$(find build -type f -name intsimdmatrix_test -perm -u+x | head -n1)
+          BIN=$(find build -type f -name intsimdmatrix_test | head -n1)
           test -n "$BIN" || { echo "::error::intsimdmatrix_test not found"; exit 1; }
           chmod +x "$BIN"
           qemu-aarch64 -cpu ${{ matrix.cpu }} "$BIN" \
