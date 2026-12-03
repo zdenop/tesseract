@@ -10,21 +10,7 @@ name: aarch64
 #               max        -> dotprod + i8mm    (SMMLA path must be taken)
 
 on:
-  pull_request:
-    paths: [...]
   push:
-    # branches: [main]
-  pull_request:
-    paths:
-      - "src/arch/**"
-      - "src/lstm/**"
-      - "src/ccmain/thresholder.*"
-      - "unittest/**"
-      - "CMakeLists.txt"
-      - "cmake/**"
-      - "configure.ac"
-      - "Makefile.am"
-      - ".github/workflows/aarch64.yml"
   workflow_dispatch:
 
 concurrency:
