@@ -1,0 +1,174 @@
+name: aarch64
+
+# Place at .github/workflows/aarch64.yml
+#
+# Native job: builds and tests on GitHub's free arm64 runners (public repos).
+# QEMU job:   re-runs the same test binary under qemu-user with chosen CPU
+#             models, so the runtime feature gating is exercised no matter
+#             what the hosted CPU supports:
+#               cortex-a76 -> dotprod, NO i8mm  (SMMLA path must be skipped)
+#               max        -> dotprod + i8mm    (SMMLA path must be taken)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "src/arch/**"
+      - "src/lstm/**"
+      - "src/ccmain/thresholder.*"
+      - "unittest/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "configure.ac"
+      - "Makefile.am"
+      - ".github/workflows/aarch64.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: aarch64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  native:
+    name: native ${{ matrix.cxx }} ${{ matrix.sanitize && '(asan+ubsan)' || '' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # g++ 10-12 need target("arch=armv8.2-a+dotprod"); keep 12 covered.
+          - { cc: gcc-12, cxx: g++-12, sanitize: false }
+          - { cc: gcc-13, cxx: g++-13, sanitize: false }
+          - { cc: clang,  cxx: clang++, sanitize: false }
+          # Hand-written NEON: tails and alignment are the usual weak spot.
+          - { cc: gcc-13, cxx: g++-13, sanitize: true }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config ${{ matrix.cc }} ${{ matrix.cxx == 'clang++' && 'clang' || matrix.cxx }} \
+            libleptonica-dev libicu-dev libpango1.0-dev libcairo2-dev \
+            libcurl4-openssl-dev libgtest-dev libgmock-dev \
+            qemu-user
+
+      - name: Show CPU features
+        run: |
+          uname -m
+          grep -m1 Features /proc/cpuinfo || true
+          for f in asimd asimddp i8mm; do
+            if grep -m1 Features /proc/cpuinfo | grep -qw "$f"; then
+              echo "host has $f"
+            else
+              echo "::warning::host CPU lacks $f (QEMU job still covers it)"
+            fi
+          done
+
+      - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          SAN=""
+          if [ "${{ matrix.sanitize }}" = "true" ]; then
+            SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+          fi
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_TESTS=ON \
+            -DBUILD_TRAINING_TOOLS=OFF \
+            -DOPENMP_BUILD=ON \
+            -DCMAKE_CXX_FLAGS="$SAN" \
+            -DCMAKE_C_FLAGS="$SAN"
+
+      - name: Build tests
+        run: cmake --build build --target intsimdmatrix_test -j"$(nproc)"
+
+      - name: Run IntSimdMatrix tests (native CPU)
+        run: |
+          ctest --test-dir build -R intsimdmatrix --output-on-failure
+
+      - name: Upload test binary for QEMU job
+        if: ${{ !matrix.sanitize && matrix.cxx == 'g++-13' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: intsimdmatrix-test-aarch64
+          path: build/
+          retention-days: 1
+
+  qemu:
+    name: qemu -cpu ${{ matrix.cpu }}
+    needs: native
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cpu: cortex-a76, expect_i8mm: "no"  }   # armv8.2 + dotprod
+          - { cpu: neoverse-n1, expect_i8mm: "no" }   # armv8.2 + dotprod
+          - { cpu: max,         expect_i8mm: "yes" }  # everything QEMU emulates
+    steps:
+      - uses: actions/checkout@v4   # for the gtest runtime libs' versions only
+
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-user libleptonica-dev libicu-dev libpango1.0-dev \
+            libcairo2-dev libcurl4-openssl-dev libgtest-dev libgmock-dev
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: intsimdmatrix-test-aarch64
+          path: build/
+
+      - name: Locate test binary
+        id: bin
+        run: |
+          BIN=$(find build -type f -name intsimdmatrix_test -perm -u+x | head -n1)
+          test -n "$BIN" || { echo "::error::intsimdmatrix_test not found"; exit 1; }
+          chmod +x "$BIN"
+          echo "path=$BIN" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the emulated CPU reports what we expect
+        run: |
+          cat > /tmp/hwcap.c <<'EOF'
+          #include <stdio.h>
+          #include <sys/auxv.h>
+          #ifndef HWCAP_ASIMDDP
+          #define HWCAP_ASIMDDP (1 << 20)
+          #endif
+          #ifndef HWCAP2_I8MM
+          #define HWCAP2_I8MM (1 << 13)
+          #endif
+          int main(void) {
+            printf("dotprod=%d i8mm=%d\n",
+                   !!(getauxval(AT_HWCAP) & HWCAP_ASIMDDP),
+                   !!(getauxval(AT_HWCAP2) & HWCAP2_I8MM));
+            return 0;
+          }
+          EOF
+          gcc -O1 -o /tmp/hwcap /tmp/hwcap.c
+          OUT=$(qemu-aarch64 -cpu ${{ matrix.cpu }} /tmp/hwcap)
+          echo "$OUT"
+          if [ "${{ matrix.expect_i8mm }}" = "yes" ]; then
+            echo "$OUT" | grep -q "i8mm=1" || { echo "::error::expected i8mm"; exit 1; }
+          else
+            echo "$OUT" | grep -q "i8mm=0" || { echo "::error::expected NO i8mm"; exit 1; }
+          fi
+          echo "$OUT" | grep -q "dotprod=1" || { echo "::error::expected dotprod"; exit 1; }
+
+      - name: Run IntSimdMatrix tests under QEMU
+        run: |
+          qemu-aarch64 -cpu ${{ matrix.cpu }} \
+            "${{ steps.bin.outputs.path }}" \
+            --gtest_filter='*IntSimdMatrix*:*SimdDetect*' \
+            --gtest_color=yes
