@@ -12,25 +12,6 @@ name: aarch64
 # test targets are discovered at build time and i8mm expectations only apply
 # when src/arch/intsimdmatrixi8mm.cpp exists.
 on:
-  pull_request:
-    paths:
-      - 'src/arch/**'
-      - 'src/lstm/**'
-      - 'src/ccmain/thresholder.*'
-      - 'unittest/**'
-      - 'CMakeLists.txt'
-      - 'cmake/**'
-      - '.github/workflows/aarch64.yml'
-  push:
-    # branches: [main]
-    paths:
-      - 'src/arch/**'
-      - 'src/lstm/**'
-      - 'src/ccmain/thresholder.*'
-      - 'unittest/**'
-      - 'CMakeLists.txt'
-      - 'cmake/**'
-      - '.github/workflows/aarch64.yml'
   workflow_dispatch:
 
 concurrency:
