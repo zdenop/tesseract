@@ -48,7 +48,7 @@ jobs:
           # Hand-written NEON: tails and alignment are the usual weak spot.
           - { cc: gcc-13, cxx: g++-13, sanitize: true }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install dependencies
         run: |
@@ -117,7 +117,7 @@ jobs:
           - { cpu: neoverse-n1, expect_i8mm: "no" }   # armv8.2 + dotprod
           - { cpu: max,         expect_i8mm: "yes" }  # everything QEMU emulates
     steps:
-      - uses: actions/checkout@v4   # for the gtest runtime libs' versions only
+      - uses: actions/checkout@v7   # for the gtest runtime libs' versions only
 
       - name: Install runtime dependencies
         run: |
