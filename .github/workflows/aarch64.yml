@@ -118,7 +118,7 @@ jobs:
 
       - name: Upload build for the QEMU job
         if: steps.probe.outputs.skip != 'true' && !matrix.sanitize && matrix.cxx == 'g++-13'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: aarch64-tests
           path: build/
@@ -146,7 +146,7 @@ jobs:
             qemu-user gcc libleptonica-dev libicu-dev libpango1.0-dev \
             libcairo2-dev libcurl4-openssl-dev libgtest-dev libgmock-dev
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: aarch64-tests
           path: build/
