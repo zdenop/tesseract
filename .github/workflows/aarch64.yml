@@ -1,21 +1,26 @@
 name: aarch64
 # Linux aarch64 CI for the NEON / SDOT / i8mm code (src/arch/*neon*, *i8mm*).
 #
-# native: builds and tests on GitHub's arm64 runners (free for public repos).
-# qemu:   re-runs the same test binary under qemu-user with chosen CPU models,
-#         so the runtime feature gating is exercised whatever the hosted CPU
-#         supports:
-#           cortex-a76 / neoverse-n1 -> dotprod, NO i8mm (SMMLA path skipped)
-#           max                      -> dotprod + i8mm   (SMMLA path taken)
+# Builds and tests on GitHub's arm64 runners (free for public repos), then
+# re-runs intsimdmatrix_test under qemu-user with CPU models with and without
+# i8mm (cortex-a76 / neoverse-n1: SDOT only; max: SDOT + i8mm), so the runtime
+# feature gating is exercised whatever the hosted CPU supports.
 #
 # Written to pass both before and after the i8mm code (PR #4741) is merged:
 # test targets are discovered at build time and i8mm expectations only apply
 # when src/arch/intsimdmatrixi8mm.cpp exists.
 on:
   pull_request:
-    paths: [...]        # unchanged
+    paths:
+      - 'src/arch/**'
+      - 'src/lstm/**'
+      - 'src/ccmain/thresholder.*'
+      - 'unittest/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - '.github/workflows/aarch64.yml'
   push:
-    # branches: [main]  <- delete this line (no filter = all branches)
+    branches: [main]
     paths:
       - 'src/arch/**'
       - 'src/lstm/**'
@@ -115,7 +120,7 @@ jobs:
         run: |
           # Only build the tests that exist in this tree.
           TARGETS=$(cmake --build build --target help \
-            | sed -n 's/^\([A-Za-z0-9_]*_test\):.*/\1/p' \
+            | sed -n 's/^\.\.\. \([A-Za-z0-9_]*_test\).*/\1/p' \
             | grep -xE "$(echo $ARCH_TESTS | tr ' ' '|')" | tr '\n' ' ')
           echo "Building: $TARGETS"
           test -n "$TARGETS"
@@ -128,89 +133,30 @@ jobs:
           RE=$(sed 's/ *$//; s/ /|/g' build/arch-tests.txt)
           ctest --test-dir build -R "^(${RE})$" --output-on-failure
 
-      - name: Upload build for the QEMU job
+      # Run the same binary under qemu-user with CPU models with and without
+      # i8mm, so the runtime feature gating is exercised whatever the hosted
+      # CPU supports (cortex-a76 / neoverse-n1: dotprod, no i8mm; max: both).
+      - name: Run intsimdmatrix_test under QEMU CPU models
         if: steps.probe.outputs.skip != 'true' && !matrix.sanitize && matrix.cxx == 'g++-13'
-        uses: actions/upload-artifact@v7
-        with:
-          name: aarch64-tests
-          path: build/
-          retention-days: 1
-
-  qemu:
-    name: qemu -cpu ${{ matrix.cpu }}
-    needs: native
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { cpu: cortex-a76,  i8mm: 'no'  }
-          - { cpu: neoverse-n1, i8mm: 'no'  }
-          - { cpu: max,         i8mm: 'yes' }
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install runtime dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            qemu-user gcc libleptonica-dev libicu-dev libpango1.0-dev \
-            libcairo2-dev libcurl4-openssl-dev libgtest-dev libgmock-dev
-
-      - uses: actions/download-artifact@v7
-        with:
-          name: aarch64-tests
-          path: build/
-
-      - name: Verify the emulated CPU reports what we expect
-        run: |
-          cat > /tmp/hwcap.c <<'EOC'
-          #include <stdio.h>
-          #include <sys/auxv.h>
-          #ifndef HWCAP_ASIMDDP
-          #define HWCAP_ASIMDDP (1 << 20)
-          #endif
-          #ifndef HWCAP2_I8MM
-          #define HWCAP2_I8MM (1 << 13)
-          #endif
-          int main(void) {
-            printf("dotprod=%d i8mm=%d\n",
-                   !!(getauxval(AT_HWCAP) & HWCAP_ASIMDDP),
-                   !!(getauxval(AT_HWCAP2) & HWCAP2_I8MM));
-            return 0;
-          }
-          EOC
-          gcc -O1 -o /tmp/hwcap /tmp/hwcap.c
-          OUT=$(qemu-aarch64 -cpu ${{ matrix.cpu }} /tmp/hwcap)
-          echo "$OUT"
-          echo "$OUT" | grep -q "dotprod=1" || { echo "::error::expected dotprod"; exit 1; }
-          if [ "${{ matrix.i8mm }}" = "yes" ]; then
-            echo "$OUT" | grep -q "i8mm=1" || { echo "::error::expected i8mm"; exit 1; }
-          else
-            echo "$OUT" | grep -q "i8mm=0" || { echo "::error::expected NO i8mm"; exit 1; }
-          fi
-
-      - name: Run IntSimdMatrix tests under QEMU
-        run: |
-          BIN=$(find build -type f -name intsimdmatrix_test | head -n1)
+          BIN=$(find build -type f -name intsimdmatrix_test -perm -u+x | head -n1)
           test -n "$BIN" || { echo "::error::intsimdmatrix_test not found"; exit 1; }
-          chmod +x "$BIN"
-          qemu-aarch64 -cpu ${{ matrix.cpu }} "$BIN" \
-            --gtest_filter='IntSimdMatrix*' --gtest_color=no 2>&1 | tee /tmp/qemu.log
-          test "${PIPESTATUS[0]}" -eq 0
-
-      # A skipped i8mm test must not pass as green on a CPU that has i8mm.
-      - name: Require the i8mm tests to run where i8mm exists
-        if: matrix.i8mm == 'yes'
-        run: |
+          for cpu in cortex-a76 neoverse-n1 max; do
+            echo "::group::qemu -cpu $cpu"
+            qemu-aarch64 -cpu "$cpu" "$BIN" --gtest_filter='IntSimdMatrix*' \
+              --gtest_color=no 2>&1 | tee "/tmp/qemu-$cpu.log"
+            test "${PIPESTATUS[0]}" -eq 0 || exit 1
+            echo "::endgroup::"
+          done
           if [ -f src/arch/intsimdmatrixi8mm.cpp ]; then
-            if grep -E '^\[ +SKIPPED +\].*I8MM' /tmp/qemu.log; then
-              echo "::error::i8mm test was skipped although the CPU model has i8mm"
-              exit 1
-            fi
-            grep -qE '^\[ +OK +\].*I8MM' /tmp/qemu.log \
-              || { echo "::error::no i8mm test ran"; exit 1; }
+            # The i8mm test must run where i8mm exists ...
+            grep -qE '^\[ +OK +\].*I8MM' /tmp/qemu-max.log \
+              || { echo "::error::i8mm test did not run on -cpu max"; exit 1; }
+            # ... and must be skipped where it does not.
+            for cpu in cortex-a76 neoverse-n1; do
+              grep -qE '^\[ +SKIPPED +\].*I8MM' "/tmp/qemu-$cpu.log" \
+                || { echo "::error::i8mm test not skipped on $cpu"; exit 1; }
+            done
           else
-            echo "No i8mm code in this tree yet; nothing to require."
+            echo "No i8mm code in this tree yet; nothing more to require."
           fi
