@@ -120,7 +120,7 @@ jobs:
         run: |
           # Only build the tests that exist in this tree.
           TARGETS=$(cmake --build build --target help \
-            | sed -n 's/^\.\.\. \([A-Za-z0-9_]*_test\).*/\1/p' \
+            | sed -n 's/^\([A-Za-z0-9_]*_test\):.*/\1/p' \
             | grep -xE "$(echo $ARCH_TESTS | tr ' ' '|')" | tr '\n' ' ')
           echo "Building: $TARGETS"
           test -n "$TARGETS"
