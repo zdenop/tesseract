@@ -23,6 +23,11 @@
 #  include "config_auto.h"
 #endif
 
+#include <algorithm>   // for std::find_if
+#include <filesystem>
+#include <system_error>
+#include <vector>
+
 #include "control.h"
 #include "matchdefs.h"
 #include "pageres.h"
